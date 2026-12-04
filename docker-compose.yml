@@ -3,16 +3,16 @@ services:
     image: postgres:16
     container_name: stockflow-db
     environment:
-      POSTGRES_USER: stockflow
-      POSTGRES_PASSWORD: stockflow_secret
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: semaranG2026_
       POSTGRES_DB: stockflow
     ports:
       - "5432:5432"
     volumes:
-      - ./db:/docker-entrypoint-initdb.d:ro
+      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U stockflow -d stockflow"]
+      test: ["CMD-SHELL", "pg_isready -U admin -d stockflow"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -25,7 +25,12 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://stockflow:stockflow_secret@postgres:5432/stockflow?sslmode=disable
+      DB_USER: admin
+      DB_PASSWORD: semaranG2026_
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: stockflow
+      DATABASE_URL: postgres://admin:semaranG2026_@postgres:5432/stockflow?sslmode=disable
       PORT: "8080"
     ports:
       - "8080:8080"
