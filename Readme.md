@@ -2,7 +2,7 @@
 
 Full-stack inventory and sales order management application built with **Go (Echo + pgx)**, **PostgreSQL**, and **React + TypeScript (Vite)**.
 
----
+--------------------------------------------------------------------
 
 ## Quick Start (≤ 5 Minutes)
 
@@ -15,7 +15,7 @@ To reset the database back to its initial seed state at any time, run docker com
 ## bash
 docker compose up --build
 
----
+--------------------------------------------------------------------
 
 ### API Examples (curl)
 
@@ -88,4 +88,23 @@ curl --location --request POST 'http://localhost:8080/api/orders/{id}/cancel'
 
 curl --location 'http://localhost:8080/api/orders/{id}'
 
+--------------------------------------------------------------------
+
 ### Design Decision
+
+# Transaction & Race Condition
+1. Stock adjustment for concurrency safety im using FOR UPDATE to lock row table product
+2. SQL conditional guard when updating stock `where stock + $1 >= 0` to guarantee stock can never become negative
+3. Cancellation order when get data product using FOR UPDATE to preventing crash condition between cancel and order when it running at same time
+
+# What I would improve
+1. Create API endpoint /api/dashboard/summary so when open the page summary performance remain fast especially when the data growth much more
+2. Create header key like `order-key` to prevent duplicate orders, especially when there's issue on client network
+
+--------------------------------------------------------------------
+
+### Design Decision
+1. Database Schema, Migrations & Seed Data (0.5 hours)
+2. Backend - Go Echo (4 hours)
+3. Frontend - Vite + React + TypeScript, API Integration (2 hours)
+4. Unit Testing (1.5 hours)
