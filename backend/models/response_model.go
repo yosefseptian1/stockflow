@@ -26,3 +26,9 @@ type ErrorDetailStock struct {
 	Code      string `json:"code,omitempty"`
 	Available int    `json:"available,omitempty"`
 }
+
+type ErrorDetailStockInsertOrder struct {
+	Code      string `json:"code,omitempty"`
+	Available int    `json:"available,omitempty"`
+	SKU       string `json:"sku,omitempty"`
+}

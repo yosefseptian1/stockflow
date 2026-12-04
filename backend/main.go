@@ -27,8 +27,13 @@ func main() {
 	defer pool.Close()
 
 	productDAO := dao.NewProductDAO(pool)
+	ordersDAO := dao.NewOrderDAO(pool)
+
 	productService := services.NewProductService(pool, productDAO)
+	ordersService := services.NewOrderService(pool, ordersDAO, productDAO)
+
 	productController := controllers.NewProductController(productService)
+	ordersController := controllers.NewOrderController(ordersService)
 
 	e := echo.New()
 
@@ -55,6 +60,10 @@ func main() {
 	e.PUT("/api/products/:id", productController.UpdateProduct)
 	e.DELETE("/api/products/:id", productController.DeleteProduct)
 	e.GET("/api/products/:id/movements", productController.ListMovementProducts)
+
+	e.POST("/api/orders", ordersController.InsertSalesOrder)
+	e.POST("/api/orders/:id/cancel", ordersController.CancelOrderSales)
+	e.GET("/api/orders/:id", ordersController.DetailSalesOrder)
 
 	port := os.Getenv("PORT")
 	if port == "" {
