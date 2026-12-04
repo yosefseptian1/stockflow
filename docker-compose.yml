@@ -3,19 +3,43 @@ services:
     image: postgres:16
     container_name: stockflow-db
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: semaranG2026_
+      POSTGRES_USER: stockflow
+      POSTGRES_PASSWORD: stockflow_secret
       POSTGRES_DB: stockflow
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d stockflow"]
+      test: ["CMD-SHELL", "pg_isready -U stockflow -d stockflow"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    container_name: stockflow-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://stockflow:stockflow_secret@postgres:5432/stockflow?sslmode=disable
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: stockflow-frontend
+    depends_on:
+      - backend
+    environment:
+      VITE_API_TARGET: http://backend:8080
+    ports:
+      - "5173:5173"
 
 volumes:
-  postgres_data:
+  pgdata:

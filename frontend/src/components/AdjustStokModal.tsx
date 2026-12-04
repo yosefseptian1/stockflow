@@ -124,7 +124,7 @@ const backdropStyle: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50,
 };
 const modalStyle: React.CSSProperties = {
-  background: '#fff', padding: '1.5rem', borderRadius: '8px', width: '100%', maxWidth: '420px',
+  background: '#fbfaf7', padding: '1.5rem', borderRadius: '10px', width: '100%', maxWidth: '420px', color: '#4a453f',
 };
 const inputStyle: React.CSSProperties = {
   display: 'block', width: '100%', padding: '0.5rem', marginTop: '0.25rem',

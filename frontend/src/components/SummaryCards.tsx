@@ -24,19 +24,19 @@ export function SummaryCards({ products }: SummaryCardsProps) {
         <div
           key={card.label}
           style={{
-            border: '1px solid #e2e8f0',
-            borderRadius: '8px',
-            padding: '1rem',
-            background: '#fff',
+            border: '1px solid #e4ddd3',
+            borderRadius: '10px',
+            padding: '1rem 1.1rem',
+            background: '#fbfaf7',
           }}
         >
-          <div style={{ fontSize: '0.85rem', color: '#64748b' }}>{card.label}</div>
+          <div style={{ fontSize: '0.85rem', color: '#6f675f' }}>{card.label}</div>
           <div
             style={{
               fontSize: '1.35rem',
-              fontWeight: 700,
+              fontWeight: 600,
               marginTop: '0.3rem',
-              color: card.warn ? '#dc2626' : '#0f172a',
+              color: card.warn ? '#9a4e48' : '#2f2b27',
             }}
           >
             {card.value}

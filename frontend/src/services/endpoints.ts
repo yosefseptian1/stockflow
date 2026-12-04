@@ -27,9 +27,14 @@ export const stockflowApi = {
     const qs = query.toString();
     const url = qs ? `/api/products?${qs}` : '/api/products';
 
-    return apiRequest<ApiSuccessResponse<Product[]> | Product[]>(url).then((res) =>
-      unwrapData(res) ?? []
-    );
+    return apiRequest<
+      ApiSuccessResponse<Product[] | { data?: Product[] | null }> | Product[] | { data?: Product[] | null }
+    >(url).then((res) => {
+      const payload = unwrapData(res);
+      if (Array.isArray(payload)) return payload;
+      if (payload && Array.isArray(payload.data)) return payload.data;
+      return [];
+    });
   },
 
   createProduct(payload: CreateProductRequest): Promise<Product> {
