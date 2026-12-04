@@ -11,6 +11,7 @@ type ResponseResultModel struct {
 	ResponseCode int         `json:"ResponseCode"`
 	Message      string      `json:"message"`
 	Data         interface{} `json:"data"`
+	Error        interface{} `json:"error,omitempty"`
 }
 
 type ErrorResponse struct {
@@ -19,4 +20,9 @@ type ErrorResponse struct {
 
 type ErrorDetail struct {
 	Code string `json:"code,omitempty"`
+}
+
+type ErrorDetailStock struct {
+	Code      string `json:"code,omitempty"`
+	Available int    `json:"available,omitempty"`
 }

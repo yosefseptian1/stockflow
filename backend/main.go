@@ -14,6 +14,9 @@ import (
 	"stockflow/backend/controllers"
 	"stockflow/backend/dao"
 	"stockflow/backend/services"
+
+	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
 )
 
 func main() {
@@ -23,43 +26,44 @@ func main() {
 	}
 	defer pool.Close()
 
-	productDAO := dao.NewProductDAO()(pool)
-	orderDAO := dao.NewOrderDAO(pool)
-
+	productDAO := dao.NewProductDAO(pool)
 	productService := services.NewProductService(pool, productDAO)
-	orderService := services.NewOrderService(pool, orderDAO, productDAO)
-
 	productController := controllers.NewProductController(productService)
-	orderController := controllers.NewOrderController(orderService)
 
-	mux := http.NewServeMux()
+	e := echo.New()
 
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	allowedOrigin := os.Getenv("CORS_ALLOWED_ORIGIN")
+	if allowedOrigin == "" {
+		allowedOrigin = "http://localhost:5173"
+	}
+
+	e.Use(middleware.Logger())
+	e.Use(middleware.Recover())
+	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
+		AllowOrigins: []string{allowedOrigin},
+		AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions},
+		AllowHeaders: []string{"Content-Type", "Authorization", "Idempotency-Key"},
+	}))
+
+	e.GET("/api/health", func(ec echo.Context) error {
+		return ec.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	mux.HandleFunc("GET /api/products", productController.ListProducts)
-	mux.HandleFunc("POST /api/products", productController.CreateProduct)
-	mux.HandleFunc("PUT /api/products/{id}", productController.UpdateProduct)
-	mux.HandleFunc("DELETE /api/products/{id}", productController.DeleteProduct)
-	mux.HandleFunc("POST /api/products/{id}/stock", productController.AdjustStock)
-	mux.HandleFunc("GET /api/products/{id}/movements", productController.ListMovements)
-
-	mux.HandleFunc("POST /api/orders", orderController.CreateOrder)
-	mux.HandleFunc("POST /api/orders/{id}/cancel", orderController.CancelOrder)
-	mux.HandleFunc("GET /api/orders/{id}", orderController.GetOrder)
+	e.GET("/api/products", productController.ListProducts)
+	e.POST("/api/products", productController.CreateProduct)
+	e.POST("/api/products/:id/stock", productController.InsertStockProduct)
+	e.PUT("/api/products/:id", productController.UpdateProduct)
+	e.DELETE("/api/products/:id", productController.DeleteProduct)
+	e.GET("/api/products/:id/movements", productController.ListMovementProducts)
 
 	port := os.Getenv("PORT")
-
 	if port == "" {
 		port = "8080"
 	}
 
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           corsMiddleware(mux),
+		Handler:           e,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -80,31 +84,10 @@ func main() {
 	log.Println("Shutting down server...")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("graceful shutdown failed: %v", err)
 	}
 	log.Println("Server stopped")
-}
-
-func corsMiddleware(next http.Handler) http.Handler {
-	allowedOrigin := os.Getenv("CORS_ALLOWED_ORIGIN")
-	if allowedOrigin == "" {
-		allowedOrigin = "http://localhost:5173"
-	}
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
-
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-
-		next.ServeHTTP(w, r)
-	})
 }

@@ -101,19 +101,77 @@ func (d *ProductDAO) GetProductByID(ctx context.Context, id int) (*models.Produc
 		&p.Price,
 		&p.Stock,
 		&p.IsActive,
-		&p.CreatedAt,
-		&p.LastMovementAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get product by id: %w", err)
+		return nil, fmt.Errorf("get product by id error, %w", err)
 	}
 	return &p, nil
 }
 
-// GetProductBySKUForUpdate mengunci baris produk selama transaksi berlangsung (FOR UPDATE)
+func (d *ProductDAO) GetProductByIDForUpdate(ctx context.Context, id int) (*models.Product, error) {
+	query := `
+		SELECT
+			p.id,
+			p.sku,
+			p.name,
+			p.price,
+			p.stock,
+			p.is_active
+		FROM products p
+		WHERE p.id = $1
+		FOR UPDATE
+	`
+	var p models.Product
+	err := d.db.QueryRow(ctx, query, id).Scan(
+		&p.ID,
+		&p.SKU,
+		&p.Name,
+		&p.Price,
+		&p.Stock,
+		&p.IsActive,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get product by id error, %w", err)
+	}
+	return &p, nil
+}
+
+func (d *ProductDAO) GetProductBySKU(ctx context.Context, sku string) (*models.Product, error) {
+	query := `
+		SELECT
+			p.id,
+			p.sku,
+			p.name,
+			p.price,
+			p.stock,
+			p.is_active
+		FROM products p
+		WHERE p.sku = $1
+	`
+	var p models.Product
+	err := d.db.QueryRow(ctx, query, sku).Scan(
+		&p.ID,
+		&p.SKU,
+		&p.Name,
+		&p.Price,
+		&p.Stock,
+		&p.IsActive,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get product by sku error, %w", err)
+	}
+	return &p, nil
+}
+
 func (d *ProductDAO) GetProductBySKUForUpdate(ctx context.Context, sku string) (*models.Product, error) {
 	query := `
 		SELECT id, sku, name, price, stock, is_active, created_at
@@ -142,19 +200,46 @@ func (d *ProductDAO) GetProductBySKUForUpdate(ctx context.Context, sku string) (
 
 func (d *ProductDAO) CreateProduct(ctx context.Context, p *models.Product) error {
 	query := `
-		INSERT INTO products (sku, name, price, stock, is_active)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO products (sku, name, price, is_active)
+		VALUES ($1, $2, $3, $4)
 		RETURNING id, created_at
 	`
-	return d.db.QueryRow(ctx, query, p.SKU, p.Name, p.Price, p.Stock, p.IsActive).
+	return d.db.QueryRow(ctx, query, p.SKU, p.Name, p.Price, p.IsActive).
 		Scan(&p.ID, &p.CreatedAt)
+}
+
+func (d *ProductDAO) UpdateStockProduct(ctx context.Context, p *models.Product, id int) (*models.Product, error) {
+	query := `
+		UPDATE products
+		SET stock = $1
+		WHERE id = $2
+		RETURNING
+			id,
+			sku,
+			name,
+			stock
+	`
+	var updated models.Product
+	err := d.db.QueryRow(ctx, query, p.Stock, id).Scan(
+		&updated.ID,
+		&updated.SKU,
+		&updated.Name,
+		&updated.Stock,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("update product: %w", err)
+	}
+	return &updated, nil
 }
 
 func (d *ProductDAO) UpdateProduct(ctx context.Context, p *models.Product) (*models.Product, error) {
 	query := `
 		UPDATE products
 		SET sku = $1, name = $2, price = $3
-		WHERE id = $5
+		WHERE id = $4
 		RETURNING
 			id,
 			sku,
@@ -162,7 +247,7 @@ func (d *ProductDAO) UpdateProduct(ctx context.Context, p *models.Product) (*mod
 			price
 	`
 	var updated models.Product
-	err := d.db.QueryRow(ctx, query, p.SKU, p.Name, p.Price, p.IsActive, p.ID).Scan(
+	err := d.db.QueryRow(ctx, query, p.SKU, p.Name, p.Price, p.ID).Scan(
 		&updated.ID,
 		&updated.SKU,
 		&updated.Name,
@@ -224,10 +309,16 @@ func (d *ProductDAO) CreateMovement(ctx context.Context, m *models.StockMovement
 
 func (d *ProductDAO) ListMovementsByProductID(ctx context.Context, id int) ([]models.StockMovement, error) {
 	query := `
-		SELECT id, product_id, type, qty, note, created_at
+		SELECT 
+			id, 
+			product_id,
+			type,
+			qty,
+			note,
+			created_at
 		FROM stock_movements
 		WHERE product_id = $1
-		ORDER BY created_at DESC, id DESC
+		ORDER BY created_at DESC
 	`
 	rows, err := d.db.Query(ctx, query, id)
 	if err != nil {

@@ -36,15 +36,25 @@ func (s *ProductService) ListProducts(ctx context.Context, search string, page i
 
 	products, total, err := s.productDAO.ListProduct(ctx, strings.TrimSpace(search), page, limit)
 	if err != nil {
-		return 500, "Failed to list products", nil
+		return 500, "Failed to get list products", nil
 	}
 
-	return 200, "Products listed successfully", &models.PaginatedResponse[models.Product]{
+	return 200, "Success", &models.PaginatedResponse[models.Product]{
 		Data:  products,
 		Page:  page,
 		Limit: limit,
 		Total: total,
 	}
+}
+
+func (s *ProductService) ListMovementProducts(ctx context.Context, id int) (responseCode int, msg string, data []models.StockMovement) {
+	movementProducts, err := s.productDAO.ListMovementsByProductID(ctx, id)
+
+	if err != nil {
+		return 500, "Failed to get list products", nil
+	}
+
+	return 200, "Success", movementProducts
 }
 
 func (s *ProductService) CreateProduct(ctx context.Context, req *dto.CreateProductRequest) (responseCode int, msg string, data *models.Product) {
@@ -61,19 +71,20 @@ func (s *ProductService) CreateProduct(ctx context.Context, req *dto.CreateProdu
 		return http.StatusBadRequest, "price must be a non-negative integer", nil
 	}
 
-	stock := 0
+	productSKU, errSKU := s.productDAO.GetProductBySKU(ctx, req.SKU)
 
-	if *req.Stock < 0 {
-		return http.StatusBadRequest, "stock must be a non-negative integer", nil
+	if errSKU != nil {
+		return 500, "Failed to check SKU", nil
 	}
 
-	stock = *req.Stock
+	if productSKU != nil {
+		return 409, "Product with SKU " + req.SKU + " already exists", nil
+	}
 
 	product := &models.Product{
 		SKU:      sku,
 		Name:     name,
 		Price:    *req.Price,
-		Stock:    stock,
 		IsActive: true,
 	}
 
@@ -84,6 +95,77 @@ func (s *ProductService) CreateProduct(ctx context.Context, req *dto.CreateProdu
 	}
 
 	return 201, "Product created successfully", product
+}
+
+func (s *ProductService) InsertStockProduct(ctx context.Context, id int, req *dto.InsertStockRequest) (responseCode int, msg string, data *models.Product, errorMsg *models.ErrorDetailStock) {
+	if id <= 0 || req == nil || req.Qty <= 0 {
+		return 400, "Invalid request Qty must be < 0", nil, nil
+	}
+
+	if req.Type != "out" && req.Type != "in" {
+		return 400, "type must be 'in' or 'out'", nil, nil
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 500, "Failed to start transaction", nil, nil
+	}
+
+	defer tx.Rollback(ctx)
+
+	txDAO := s.productDAO.IsTransaction(tx)
+
+	product, err := txDAO.GetProductByIDForUpdate(ctx, id)
+
+	if err != nil {
+		return 500, "Failed to retrieve product", nil, nil
+	}
+
+	if product == nil {
+		return 404, "Product not found", nil, nil
+	}
+
+	var stock int
+
+	if req.Type == "out" {
+		if product.Stock < req.Qty {
+			return http.StatusConflict, "Insufficient stock", nil, &models.ErrorDetailStock{
+				Code:      "INSUFFICIENT_STOCK",
+				Available: product.Stock,
+			}
+		}
+		stock = product.Stock - req.Qty
+	}
+
+	if req.Type == "in" {
+		stock = product.Stock + req.Qty
+	}
+
+	productUpdate := &models.Product{
+		ID:    id,
+		Stock: stock,
+	}
+
+	newStock, err := txDAO.UpdateStockProduct(ctx, productUpdate, id)
+	if err != nil {
+		return 500, "Failed to update stock", nil, nil
+	}
+
+	movement := &models.StockMovement{
+		ProductID: id,
+		Type:      req.Type,
+		Qty:       req.Qty,
+		Note:      req.Note,
+	}
+	if err := txDAO.CreateMovement(ctx, movement); err != nil {
+		return 500, "Failed to record stock movement", nil, nil
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 500, "Failed to commit transaction", nil, nil
+	}
+
+	return 200, "Stock updated successfully", newStock, nil
 }
 
 func (s *ProductService) UpdateProduct(ctx context.Context, id int, req *dto.UpdateProductRequest) (responseCode int, msg string, data *models.Product) {
@@ -102,6 +184,16 @@ func (s *ProductService) UpdateProduct(ctx context.Context, id int, req *dto.Upd
 		return 404, "Product not found", nil
 	}
 
+	productSKU, errSKU := s.productDAO.GetProductBySKU(ctx, req.SKU)
+
+	if errSKU != nil {
+		return 500, "Failed to check SKU", nil
+	}
+
+	if productSKU != nil {
+		return 409, "Product with SKU " + req.SKU + " already exists", nil
+	}
+
 	product := &models.Product{
 		ID:    id,
 		SKU:   req.SKU,
@@ -112,13 +204,13 @@ func (s *ProductService) UpdateProduct(ctx context.Context, id int, req *dto.Upd
 	product, err := s.productDAO.UpdateProduct(ctx, product)
 
 	if err != nil {
-		return 500, "Failed to update product", nil
+		return 500, err.Error(), nil
 	}
 
-	return 201, "Product updated successfully", product
+	return 200, "Product updated successfully", product
 }
 
-func (s *ProductService) DeleteProduct(ctx context.Context, id int) (responseCode int, msg string, data []models.StockMovement, errorMsg *models.ErrorResponse) {
+func (s *ProductService) DeleteProduct(ctx context.Context, id int) (responseCode int, msg string, data []models.StockMovement, errorMsg *models.ErrorDetail) {
 	listMov, errMov := s.productDAO.ListMovementsByProductID(ctx, id)
 
 	if errMov != nil {
@@ -126,10 +218,8 @@ func (s *ProductService) DeleteProduct(ctx context.Context, id int) (responseCod
 	}
 
 	if len(listMov) > 0 {
-		return 409, "Cannot delete product with stock movements", listMov, &models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code: "PRODUCT_HAS_HISTORY",
-			},
+		return 409, "Cannot delete product with stock movements", listMov, &models.ErrorDetail{
+			Code: "PRODUCT_HAS_HISTORY",
 		}
 	}
 
@@ -139,5 +229,5 @@ func (s *ProductService) DeleteProduct(ctx context.Context, id int) (responseCod
 		return 500, "Failed to delete product", nil, nil
 	}
 
-	return 204, "Product deleted successfully", nil, nil
+	return 200, "Product deleted successfully", nil, nil
 }
